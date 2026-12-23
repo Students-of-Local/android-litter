@@ -1,0 +1,2 @@
+[crates.local_studio_remote.bindings.kotlin]
+package_name = "ai.localstudio.kit"

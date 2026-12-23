@@ -1,0 +1,7 @@
+[crates.local_studio_remote.bindings.kotlin]
+package_name = "ai.localstudio.kit"
+
+[crates.local_studio_remote.bindings.kotlin.rename]
+"Phone.close" = "close_thread"
+"PhoneError.Storage.message" = "reason"
+"PhoneError.Identity.message" = "reason"

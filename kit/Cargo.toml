@@ -1,0 +1,24 @@
+[workspace]
+members = ["bindgen"]
+resolver = "2"
+
+[package]
+name = "litter-kit"
+version = "3.0.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+description = "Local Studio's phone engine as one library for Swift and Kotlin"
+
+[lib]
+name = "litter_kit"
+crate-type = ["staticlib", "cdylib"]
+
+[dependencies]
+local-studio-remote = { git = "https://github.com/Students-of-Local/local-studio", branch = "main", features = ["ffi"] }
+
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = "debuginfo"

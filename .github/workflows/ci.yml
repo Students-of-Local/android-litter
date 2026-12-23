@@ -1,0 +1,88 @@
+name: CI
+
+on:
+  pull_request:
+    paths: [apps/**, kit/**, tools/**, .github/workflows/ci.yml]
+  push:
+    branches: [main]
+    paths: [apps/**, kit/**, tools/**, .github/workflows/ci.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ios:
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            kit/target
+          key: ios-${{ hashFiles('kit/Cargo.lock', 'kit/rust-toolchain.toml') }}
+      - name: Kit
+        run: tools/kit-ios.sh simulator
+      - name: Project
+        run: |
+          command -v xcodegen >/dev/null || brew install xcodegen
+          cd apps/ios && xcodegen
+      - name: Build
+        run: |
+          set -o pipefail
+          cd apps/ios
+          xcodebuild -project Litter.xcodeproj -scheme Litter -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath build ARCHS=arm64 CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= SWIFT_TREAT_WARNINGS_AS_ERRORS=YES \
+            build-for-testing | tee build.log | grep -E 'error:|warning:|BUILD|TEST BUILD' || true
+          grep -q 'TEST BUILD SUCCEEDED' build.log
+      - name: Pair screen on a simulator
+        run: |
+          cd apps/ios
+          device=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone 1[0-9][^(]*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')
+          xcodebuild -project Litter.xcodeproj -scheme Litter -destination "id=$device" -derivedDataPath build \
+            -resultBundlePath build/ui.xcresult -only-testing:LitterUITests/PairScreenTests test-without-building
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: ios
+          path: |
+            apps/ios/build.log
+            apps/ios/build/ui.xcresult
+          if-no-files-found: ignore
+
+  android:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/.gradle/caches
+            kit/target
+          key: android-${{ hashFiles('kit/Cargo.lock', 'kit/rust-toolchain.toml', 'apps/android/**/*.kts') }}
+      - name: Build and lint
+        run: |
+          ndk=30.0.14904198
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" "platforms;android-36" "build-tools;36.0.0" | tail -5
+          test -d "$ANDROID_HOME/ndk/$ndk"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ndk"
+          cd apps/android && ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease :app:lintDebug
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: android
+          path: apps/android/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error

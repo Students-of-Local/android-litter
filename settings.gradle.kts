@@ -14,6 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "LitterAndroid"
+rootProject.name = "Litter"
 include(":app")
-include(":core:bridge")

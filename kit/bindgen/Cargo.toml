@@ -1,0 +1,9 @@
+[package]
+name = "litter-bindgen"
+version = "3.0.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+uniffi = { version = "0.32.2", features = ["cli"] }

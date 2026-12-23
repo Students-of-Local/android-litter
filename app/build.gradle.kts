@@ -1,70 +1,54 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
-    id("org.jetbrains.kotlin.plugin.compose") version "2.0.21"
-    id("com.github.triplet.play")
-}
-
-val googleServicesFile = file("google-services.json")
-if (googleServicesFile.exists()) {
-    apply(plugin = "com.google.gms.google-services")
+    id("org.jetbrains.kotlin.plugin.compose")
 }
 
 fun projectPropOrEnv(name: String): String? =
     (findProperty(name) as? String)?.takeIf { it.isNotBlank() }
-        ?: System.getenv(name)?.takeIf { it.isNotBlank() }
+        ?: providers.environmentVariable(name).orNull?.takeIf { it.isNotBlank() }
 
 val uploadStoreFile = projectPropOrEnv("LITTER_UPLOAD_STORE_FILE")
 val uploadStorePassword = projectPropOrEnv("LITTER_UPLOAD_STORE_PASSWORD")
 val uploadKeyAlias = projectPropOrEnv("LITTER_UPLOAD_KEY_ALIAS")
 val uploadKeyPassword = projectPropOrEnv("LITTER_UPLOAD_KEY_PASSWORD")
-val hasUploadSigning = listOf(uploadStoreFile, uploadStorePassword, uploadKeyAlias, uploadKeyPassword).all { !it.isNullOrBlank() }
-val supportedAbis = (projectPropOrEnv("ANDROID_ABIS") ?: "arm64-v8a")
-    .split(",")
-    .map(String::trim)
-    .filter(String::isNotEmpty)
+val abis = listOf("arm64-v8a", "x86_64")
+val kitOutput = layout.buildDirectory.dir("kit")
 
 android {
-    namespace = "com.sigkitten.litter.android"
+    namespace = "ai.localstudio.litter"
     compileSdk = 36
-    ndkVersion = projectPropOrEnv("ANDROID_NDK_VERSION") ?: "30.0.14904198"
+    buildToolsVersion = "36.0.0"
+    ndkVersion = "30.0.14904198"
 
     defaultConfig {
         applicationId = "com.sigkitten.litter.android"
         minSdk = 26
         targetSdk = 36
-        versionCode = 210020040
-        versionName = "2.1.9"
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        ndk {
-            abiFilters += supportedAbis
-        }
+        versionCode = 300000001
+        versionName = "3.0.0"
+        ndk { abiFilters += abis }
     }
 
-    if (hasUploadSigning) {
-        signingConfigs {
-            create("upload") {
-                storeFile = file(uploadStoreFile!!)
-                storePassword = uploadStorePassword
-                keyAlias = uploadKeyAlias
-                keyPassword = uploadKeyPassword
-            }
+    val upload = if (uploadStoreFile != null && uploadStorePassword != null && uploadKeyAlias != null && uploadKeyPassword != null) {
+        signingConfigs.create("upload") {
+            storeFile = file(uploadStoreFile)
+            storePassword = uploadStorePassword
+            keyAlias = uploadKeyAlias
+            keyPassword = uploadKeyPassword
         }
+    } else {
+        null
     }
 
     buildTypes {
         release {
-            isMinifyEnabled = false
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
-            if (hasUploadSigning) {
-                signingConfig = signingConfigs.getByName("upload")
-            }
-            ndk {
-                debugSymbolLevel = "NONE"
-            }
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            signingConfig = upload
         }
     }
 
@@ -73,132 +57,67 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     buildFeatures {
         compose = true
         buildConfig = true
     }
 
-    androidResources {
-        // Keep the proot rootfs as gzip bytes; Rust extracts it into
-        // app-private storage during bootstrap.
-        noCompress += "tgz"
+    androidResources { localeFilters += "en" }
+
+    sourceSets.named("main") {
+        kotlin.srcDir(kitOutput.get().dir("kotlin"))
+        jniLibs.srcDir(kitOutput.get().dir("jni"))
     }
 
-    sourceSets {
-        getByName("main") {
-            java.srcDir("../../../shared/rust-bridge/generated/kotlin")
-            assets.srcDir("../../ios/Sources/Litter/Resources/Themes")
-        }
-    }
-
-    bundle {
-        storeArchive {
-            enable = false
-        }
-    }
-
-    packaging {
-        jniLibs {
-            useLegacyPackaging = true
-        }
-    }
+    lint { lintConfig = file("lint.xml") }
 }
 
-play {
-    defaultToAppBundles.set(true)
-    track.set(projectPropOrEnv("LITTER_PLAY_TRACK") ?: "internal")
-    projectPropOrEnv("LITTER_PLAY_PROMOTE_TRACK")?.let { promoteTrack.set(it) }
-
-    // Release status:
-    //   completed   → 100% rollout
-    //   inProgress  → staged rollout, requires userFraction
-    //   draft       → upload only, no release
-    //   halted      → pause current rollout
-    val statusName = (projectPropOrEnv("LITTER_PLAY_RELEASE_STATUS") ?: "draft").lowercase()
-    releaseStatus.set(
-        when (statusName) {
-            "inprogress", "in_progress" -> com.github.triplet.gradle.androidpublisher.ReleaseStatus.IN_PROGRESS
-            "draft" -> com.github.triplet.gradle.androidpublisher.ReleaseStatus.DRAFT
-            "halted" -> com.github.triplet.gradle.androidpublisher.ReleaseStatus.HALTED
-            else -> com.github.triplet.gradle.androidpublisher.ReleaseStatus.COMPLETED
-        }
-    )
-
-    // Staged rollout percentage (0.0–1.0). Only honored when releaseStatus is
-    // IN_PROGRESS or HALTED. Ignored otherwise so we never accidentally stage
-    // a COMPLETED release.
-    projectPropOrEnv("LITTER_PLAY_USER_FRACTION")?.toDoubleOrNull()?.let { fraction ->
-        userFraction.set(fraction.coerceIn(0.0, 1.0))
-    }
-
-    val serviceAccountPath = projectPropOrEnv("LITTER_PLAY_SERVICE_ACCOUNT_JSON")
-    if (!serviceAccountPath.isNullOrBlank()) {
-        serviceAccountCredentials.set(file(serviceAccountPath))
-    }
+kotlin {
+    compilerOptions { jvmTarget = JvmTarget.JVM_17 }
 }
+
+composeCompiler {
+    stabilityConfigurationFiles.add(layout.projectDirectory.file("compose-stability.conf"))
+}
+
+val buildKit = tasks.register<Exec>("buildKit") {
+    group = "build"
+    description = "Builds the Rust kit and its Kotlin bindings"
+    val repository = rootDir.resolve("../..").canonicalFile
+    val script = repository.resolve("tools/kit-android.sh")
+    val cargoConfig = providers.environmentVariable("KIT_CARGO_CONFIG").orElse("")
+    val localSources = Regex("path=\"([^\"]+)\"").find(cargoConfig.get())?.groupValues?.get(1)
+    inputs.files(fileTree(repository.resolve("kit")) { exclude("target/**") }, script, file("uniffi.toml"))
+        .withPropertyName("kitSources")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    localSources?.let {
+        inputs.files(fileTree(it) { exclude("target/**") })
+            .withPropertyName("localSources")
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+    }
+    inputs.property("cargoConfig", cargoConfig)
+    inputs.property("ndk", providers.environmentVariable("ANDROID_NDK_HOME").orElse(""))
+    inputs.property("abis", abis)
+    outputs.dir(kitOutput)
+    environment("ANDROID_ABIS", abis.joinToString(" "))
+    environment("KIT_OUT", kitOutput.get().asFile.path)
+    commandLine(script.path)
+}
+
+tasks.named("preBuild") { dependsOn(buildKit) }
 
 dependencies {
-    implementation(project(":core:bridge"))
-
-    implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.core:core-splashscreen:1.0.1")
-    implementation("androidx.appcompat:appcompat:1.7.0")
-    implementation("androidx.browser:browser:1.8.0")
-    implementation("com.google.android.material:material:1.12.0")
-    implementation(platform("androidx.compose:compose-bom:2024.09.00"))
-    implementation("androidx.activity:activity-compose:1.9.2")
-    implementation("androidx.compose.ui:ui")
-    implementation("androidx.compose.ui:ui-tooling-preview")
+    implementation(platform("androidx.compose:compose-bom:2026.06.00"))
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
-    implementation("androidx.compose.material:material-icons-extended")
-    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.8.6")
-    implementation("androidx.lifecycle:lifecycle-service:2.8.6")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
-    implementation("io.coil-kt:coil-compose:2.7.0")
-    implementation("io.noties.markwon:core:4.6.2")
-    implementation("io.noties.markwon:ext-latex:4.6.2")
-    implementation("io.noties.markwon:ext-tables:4.6.2")
-    implementation("io.noties.markwon:inline-parser:4.6.2")
-    implementation("io.noties.markwon:syntax-highlight:4.6.2") {
-        exclude(group = "org.jetbrains", module = "annotations-java5")
-    }
-    implementation("io.noties:prism4j:2.0.0") {
-        exclude(group = "org.jetbrains", module = "annotations-java5")
-    }
-    implementation("androidx.security:security-crypto:1.1.0-alpha06")
-    implementation("com.android.billingclient:billing-ktx:8.0.0")
-
-    implementation("androidx.media3:media3-exoplayer:1.4.1")
-    implementation("androidx.media3:media3-ui:1.4.1")
-
-    implementation("io.github.webrtc-sdk:android:144.7559.09")
-
-    // Alleycat remote-host pairing QR scanner
-    implementation("androidx.camera:camera-core:1.6.1")
-    implementation("androidx.camera:camera-camera2:1.6.1")
-    implementation("androidx.camera:camera-lifecycle:1.6.1")
-    implementation("androidx.camera:camera-view:1.6.1")
-    implementation("com.google.mlkit:barcode-scanning:17.3.0")
-
-    implementation("androidx.glance:glance-appwidget:1.1.1")
-
-    implementation(platform("com.google.firebase:firebase-bom:33.0.0"))
-    implementation("com.google.firebase:firebase-messaging")
-
-    debugImplementation("androidx.compose.ui:ui-tooling")
-    debugImplementation("androidx.compose.ui:ui-test-manifest")
-    testImplementation("junit:junit:4.13.2")
-    testImplementation("org.json:json:20240303")
-    androidTestImplementation("androidx.test.ext:junit:1.3.0")
-    androidTestImplementation("androidx.test:runner:1.7.0")
-    androidTestImplementation("androidx.test:rules:1.7.0")
-    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
-    androidTestImplementation(platform("androidx.compose:compose-bom:2024.09.00"))
-    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
-    androidTestImplementation("tools.fastlane:screengrab:2.1.1")
+    implementation("androidx.activity:activity-compose:1.13.1")
+    implementation("androidx.core:core:1.18.0")
+    implementation("androidx.work:work-runtime:2.12.0")
+    implementation("androidx.camera:camera-camera2:1.7.0")
+    implementation("androidx.camera:camera-lifecycle:1.7.0")
+    implementation("androidx.camera:camera-compose:1.7.0")
+    implementation("androidx.exifinterface:exifinterface:1.4.2")
+    implementation("com.google.zxing:core:3.6.0")
+    implementation("net.java.dev.jna:jna:5.19.1@aar")
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 }
