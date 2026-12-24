@@ -4,14 +4,11 @@ import ai.localstudio.kit.Action
 import ai.localstudio.kit.Changes
 import ai.localstudio.kit.ItemKind
 import ai.localstudio.kit.Shown
-import ai.localstudio.kit.ToolState
 import ai.localstudio.kit.Thread
-import ai.localstudio.litter.Drafts
-import ai.localstudio.litter.EntryType
+import ai.localstudio.litter.Entry
 import ai.localstudio.litter.R
 import ai.localstudio.litter.Screen
 import ai.localstudio.litter.Store
-import ai.localstudio.litter.Transcript
 import ai.localstudio.litter.counted
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -43,19 +40,18 @@ private const val SAVED_COPY_AFTER = 1500L
 
 @Composable
 fun ThreadScreen(store: Store, screen: Screen.Thread) {
-    val shown by remember(screen) {
-        derivedStateOf { store.shown?.takeIf { it.host == screen.host && it.thread == screen.thread } }
-    }
-    val row by remember(screen) { derivedStateOf { store.row(screen.host, screen.thread) } }
+    val (host, thread) = screen.key
+    val shown by remember(screen) { derivedStateOf { store.shown(screen.key) } }
+    val row by remember(screen) { derivedStateOf { store.row(screen.key) } }
     var opened by remember { mutableStateOf<Opened?>(null) }
     var dialog by remember { mutableStateOf<ThreadDialog?>(null) }
     val info = shown?.info
     val title = info?.title?.ifBlank { null } ?: row?.row?.title?.ifBlank { null } ?: screen.title.ifBlank { "Untitled thread" }
     val project = info?.project ?: row?.row?.project
-    val projectName = store.catalogs[screen.host]?.projects?.find { it.id == project }?.name ?: row?.projectName
+    val projectName = store.catalogs[host]?.projects?.find { it.id == project }?.name ?: row?.projectName
     val branch = shown?.git?.branch ?: info?.branch ?: row?.row?.branch
 
-    fun showChanges(scope: Changes) = store.navigator.push(Screen.Changes(screen.host, screen.thread, scope))
+    fun showChanges(scope: Changes) = store.push(Screen.Changes(screen.key, scope))
     fun open(what: Opened) {
         if (what == Opened.Changes) showChanges(Changes.LATEST_TURN) else opened = what
     }
@@ -65,39 +61,39 @@ fun ThreadScreen(store: Store, screen: Screen.Thread) {
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
     ) {
-        Bar(title, store.navigator::back, listOfNotNull(projectName, branch).joinToString(" · ")) {
-            ThreadActions(shown, row, { dialog = it }, { store.act(screen.host, it) }, screen.thread) {
+        Bar(title, store::back, listOfNotNull(projectName, branch).joinToString(" · ")) {
+            ThreadActions(shown, row, { dialog = it }, { store.act(host, it) }, thread) {
                 showChanges(Changes.WORKING_TREE)
             }
         }
-        ConnectionLines(store, screen.host)
+        ConnectionLines(store, host)
         SavedCopyLine(shown)
         Box(Modifier.weight(1f)) {
             TranscriptList(store, shown?.outbound.orEmpty(), shown?.live == true, ::open, Modifier.fillMaxSize())
-            if (store.transcript.entries.isEmpty() && shown?.live != true) {
+            if (store.entries.isEmpty() && shown?.live != true) {
                 CircularProgressIndicator(Modifier.align(Alignment.Center))
             }
         }
         Column(Modifier.widthIn(max = Size.reading).align(Alignment.CenterHorizontally)) {
-            if (info != null) RunLine(info, store.transcript)
-            QueuedMessages(shown?.queued.orEmpty(), { store.act(screen.host, Action.SendQueuedNow(screen.thread, it)) }) {
-                store.act(screen.host, Action.RemoveQueued(screen.thread, it))
+            if (info != null) RunLine(info, store)
+            QueuedMessages(shown?.queued.orEmpty(), { store.act(host, Action.SendQueuedNow(thread, it)) }) {
+                store.act(host, Action.RemoveQueued(thread, it))
             }
             Composer(
                 store = store,
-                draft = remember(screen) { store.drafts.of(Drafts.key(screen.host, screen.thread)) },
-                host = screen.host,
+                draft = remember(screen) { store.drafts.of(screen.key.path) },
+                host = host,
                 project = project,
                 busy = info?.busy == true,
-                onStop = { store.act(screen.host, Action.Stop(screen.thread)) },
-            ) { prompt, delivery -> store.send(screen.host, screen.thread, prompt, delivery) }
+                onStop = { store.act(host, Action.Stop(thread)) },
+            ) { prompt, delivery -> store.send(screen.key, prompt, delivery) }
         }
     }
-    dialog?.let { ThreadDialogs(store, screen, it, title, shown) { dialog = null } }
+    dialog?.let { ThreadDialogs(store, screen.key, it, title, shown) { dialog = null } }
     when (val what = opened) {
-        is Opened.Tool -> ToolSheet(store, screen.host, screen.thread, what.cell, ::open) { opened = null }
-        is Opened.Files -> FilesSheet(store, screen.host, screen.thread, what.cell) { opened = null }
-        is Opened.Image -> ImageDialog(store, screen.host, screen.thread, what.source) { opened = null }
+        is Opened.Tool -> ToolSheet(store, screen.key, what.cell, ::open) { opened = null }
+        is Opened.Files -> FilesSheet(store, screen.key, what.cell) { opened = null }
+        is Opened.Image -> ImageDialog(store, screen.key, what.source) { opened = null }
         Opened.Changes, null -> Unit
     }
 }
@@ -115,8 +111,8 @@ private fun SavedCopyLine(shown: Shown?) {
 }
 
 @Composable
-private fun RunLine(info: Thread, transcript: Transcript) {
-    val step by remember(transcript) { derivedStateOf { currentStep(transcript) } }
+private fun RunLine(info: Thread, store: Store) {
+    val step by remember(store) { derivedStateOf { currentStep(store.entries) } }
     val started = info.runStartedAt
     val text = when {
         info.compacting -> "Compacting context…"
@@ -135,10 +131,8 @@ private fun RunLine(info: Thread, transcript: Transcript) {
     }
 }
 
-private fun currentStep(transcript: Transcript): String {
-    val last = transcript.entries.lastOrNull()?.takeIf { it.type == EntryType.Tools }
-    val tool = last?.cells?.mapNotNull { it.item.kind as? ItemKind.Tool }
-        ?.lastOrNull { it.state == ToolState.RUNNING || it.state == ToolState.PENDING }
+private fun currentStep(entries: List<Entry>): String {
+    val tool = entries.lastOrNull()?.cells.orEmpty().mapNotNull { it.item.kind as? ItemKind.Tool }.lastOrNull { it.state.running }
     return tool?.let { it.summary.ifBlank { it.name } } ?: "Working"
 }
 

@@ -76,7 +76,5 @@ class Drafts(private val folder: File) {
 
     companion object {
         const val NEW = "new"
-
-        fun key(host: String, thread: String) = "$host/$thread"
     }
 }

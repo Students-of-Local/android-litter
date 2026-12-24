@@ -19,7 +19,7 @@ class Notifications(private val context: Context) {
     }
 
     fun show(alert: Change.Alert) {
-        val tag = Drafts.key(alert.host, alert.thread)
+        val tag = ThreadKey(alert.host, alert.thread).path
         val intent = Intent(context, MainActivity::class.java)
             .setAction(Intent.ACTION_VIEW)
             .putExtra(HOST, alert.host)
@@ -47,9 +47,7 @@ class Notifications(private val context: Context) {
         manager.notify(tag, 0, notification)
     }
 
-    fun clear(thread: Screen.Thread?) {
-        if (thread != null) manager.cancel(Drafts.key(thread.host, thread.thread), 0)
-    }
+    fun clear(thread: ThreadKey) = manager.cancel(thread.path, 0)
 
     companion object {
         private const val CHANNEL = "threads"
@@ -60,7 +58,7 @@ class Notifications(private val context: Context) {
         fun thread(intent: Intent): Screen.Thread? {
             val host = intent.getStringExtra(HOST) ?: return null
             val thread = intent.getStringExtra(THREAD) ?: return null
-            return Screen.Thread(host, thread, intent.getStringExtra(TITLE).orEmpty())
+            return Screen.Thread(ThreadKey(host, thread), intent.getStringExtra(TITLE).orEmpty())
         }
     }
 }

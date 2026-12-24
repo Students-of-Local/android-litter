@@ -2,10 +2,13 @@ package ai.localstudio.litter.ui
 
 import ai.localstudio.kit.Answer
 import ai.localstudio.kit.Hit
+import ai.localstudio.kit.InboxRow
 import ai.localstudio.kit.Query
 import ai.localstudio.litter.R
 import ai.localstudio.litter.Screen
 import ai.localstudio.litter.Store
+import ai.localstudio.litter.ThreadKey
+import ai.localstudio.litter.key
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
@@ -81,18 +84,18 @@ fun SearchResults(store: Store, query: TextFieldState) {
     }
     if (text.isEmpty()) return
     val titled = store.sections.orEmpty().flatMap { it.rows }.filter { it.row.title.contains(text, ignoreCase = true) }
-    val known = titled.mapTo(HashSet()) { it.host to it.row.id }
+    val known = titled.map(InboxRow::key).toSet()
     LazyColumn(Modifier.fillMaxSize().imePadding(), contentPadding = listPadding()) {
         problem?.let { item { Problem(it, Modifier.padding(Space.l)) } }
         items(store.hosts.orEmpty().filter { !store.isOnline(it.id) }, { "offline/${it.id}" }) { host ->
             Quiet("${host.name} is not connected, so only its saved titles are searched.", Modifier.padding(Space.l))
         }
-        items(titled, { "${it.host}/${it.row.id}" }) { row ->
-            val open = { store.navigator.open(Screen.Thread(row.host, row.row.id, row.row.title)) }
+        items(titled, { it.key.path }) { row ->
+            val open = { store.open(Screen.Thread(row.key, row.row.title)) }
             ThreadRow(row, now, severalHosts, false, open, open)
         }
         hits.forEach { (host, found) ->
-            items(found.filter { host to it.thread !in known }, { "hit/$host/${it.thread}" }) { hit ->
+            items(found.filter { ThreadKey(host, it.thread) !in known }, { "hit/$host/${it.thread}" }) { hit ->
                 val project = store.catalogs[host]?.projects?.find { it.id == hit.project }?.name
                 Line(
                     hit.title,

@@ -41,7 +41,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -152,17 +151,8 @@ private fun AttachedPhoto(photo: File, number: Int, onRemove: () -> Unit) {
 fun SlashCommands(store: Store, host: String, project: String?, text: TextFieldState) {
     val typed = text.text.toString()
     val active = typed.startsWith("/") && typed.none(Char::isWhitespace)
-    var commands by remember(host, project) { mutableStateOf<List<Slash>?>(null) }
-    var problem by remember(host, project) { mutableStateOf<String?>(null) }
-    LaunchedEffect(active, host, project) {
-        if (!active || commands != null) return@LaunchedEffect
-        store.ask(host, Query.Commands(project)).fold(
-            {
-                commands = (it as? Answer.Commands)?.commands.orEmpty()
-                problem = null
-            },
-            { problem = it.message },
-        )
+    val (commands, problem) = rememberReply(store, host, Query.Commands(project), asks = active) {
+        Reply((it as? Answer.Commands)?.commands.orEmpty())
     }
     if (!active) return
     val name = typed.drop(1)

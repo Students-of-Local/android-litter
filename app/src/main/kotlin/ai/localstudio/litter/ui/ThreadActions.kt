@@ -6,8 +6,8 @@ import ai.localstudio.kit.InboxRow
 import ai.localstudio.kit.Shelf
 import ai.localstudio.kit.Shown
 import ai.localstudio.litter.R
-import ai.localstudio.litter.Screen
 import ai.localstudio.litter.Store
+import ai.localstudio.litter.ThreadKey
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -95,13 +95,13 @@ fun ThreadActions(
 @Composable
 fun ThreadDialogs(
     store: Store,
-    screen: Screen.Thread,
+    key: ThreadKey,
     dialog: ThreadDialog,
     title: String,
     shown: Shown?,
     onDismiss: () -> Unit,
 ) {
-    val (host, thread) = screen
+    val (host, thread) = key
     val info = shown?.info
     when (dialog) {
         ThreadDialog.Model -> ModelSheet(
@@ -128,8 +128,8 @@ fun ThreadDialogs(
             "It leaves the inbox. You can bring it back in Local Studio on the computer.",
             "Archive",
             onDismiss,
-        ) { store.archive(host, thread) }
-        ThreadDialog.Delete -> DeleteDialog(title, onDismiss) { store.delete(host, thread) }
+        ) { store.archive(key) }
+        ThreadDialog.Delete -> DeleteDialog(title, onDismiss) { store.delete(key) }
         ThreadDialog.Agents -> AgentsSheet(shown?.agents.orEmpty(), onDismiss) {
             store.act(host, Action.CancelAgent(thread, it))
         }

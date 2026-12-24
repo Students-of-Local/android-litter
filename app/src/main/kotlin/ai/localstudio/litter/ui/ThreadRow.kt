@@ -9,6 +9,7 @@ import ai.localstudio.litter.R
 import ai.localstudio.litter.Store
 import ai.localstudio.litter.age
 import ai.localstudio.litter.counted
+import ai.localstudio.litter.key
 import ai.localstudio.litter.remaining
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
@@ -161,7 +162,7 @@ fun SwipeRow(
                     SwipeAction(if (settled) R.drawable.ic_undo else R.drawable.ic_done_all, if (settled) "Unsettle" else "Settle") {
                         close { store.act(row.host, Action.Settle(id, !settled)) }
                     }
-                    SwipeAction(R.drawable.ic_archive, "Archive") { close { store.archive(row.host, id) } }
+                    SwipeAction(R.drawable.ic_archive, "Archive") { close { store.archive(row.key) } }
                     SwipeAction(R.drawable.ic_delete, "Delete", danger = true) { close { onAsk(Asked.Delete(row)) } }
                 }
             }

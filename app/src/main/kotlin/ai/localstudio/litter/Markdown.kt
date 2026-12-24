@@ -33,6 +33,8 @@ class Markdown(val source: String, val pieces: List<Piece>) {
 
         fun get(source: String): Markdown? = kept.get(source)
 
+        fun read(source: String): Markdown = get(source) ?: of(source, null).also(::keep)
+
         fun keep(markdown: Markdown) {
             kept.put(markdown.source, markdown)
         }
@@ -42,122 +44,114 @@ class Markdown(val source: String, val pieces: List<Piece>) {
         fun plain(source: String) = Markdown(source, listOf(Prose(0, AnnotatedString(source))))
 
         fun of(source: String, before: Markdown?): Markdown {
-            if (before?.source == source) return before
             val last = before?.pieces?.lastOrNull()
-            if (before == null || last == null || !source.startsWith(before.source)) {
-                return Markdown(source, MarkdownReader(source, 0).read())
+            return when {
+                before?.source == source -> before
+                before == null || last == null || !source.startsWith(before.source) -> Markdown(source, pieces(source, 0))
+                else -> Markdown(source, before.pieces.dropLast(1) + pieces(source, last.start))
             }
-            return Markdown(source, before.pieces.dropLast(1) + MarkdownReader(source, last.start).read())
         }
     }
 }
 
-private class MarkdownReader(private val text: String, private var at: Int) {
-    private val pieces = ArrayList<Piece>()
+private class Line(val start: Int, val text: String) {
+    val body = text.trim()
+}
 
-    fun read(): List<Piece> {
-        while (at < text.length) {
-            val start = at
-            val line = next()
-            val body = line.trim()
-            val indent = line.takeWhile(Char::isWhitespace).sumOf { char: Char -> if (char == '\t') TAB else 1 }
-            when {
-                body.isEmpty() -> Unit
-                FENCE.containsMatchIn(body) -> code(start, body, indent)
-                HEADING.containsMatchIn(body) -> heading(start, body)
-                RULE.matches(body) -> pieces.add(Rule(start))
-                isTable(body) -> table(start, body)
-                body.startsWith(">") -> quote(start, body)
-                else -> prose(start, body, indent)
-            }
-        }
-        return pieces
-    }
+private class Block(val piece: Piece?, val next: Int)
 
-    private fun peek(): String? {
-        if (at >= text.length) return null
-        val end = text.indexOf('\n', at)
-        return text.substring(at, if (end < 0) text.length else end)
-    }
+private const val TAB = 4
+private val Fence = Regex("^(```+|~~~+)")
+private val Heading = Regex("^#{1,6}\\s")
+private val Ruler = Regex("^(\\*\\s*){3,}$|^(-\\s*){3,}$|^(_\\s*){3,}$")
+private val Delimiter = Regex("^\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?$")
+private val ListItem = Regex("^([-*+]|\\d{1,9}[.)])\\s+")
+private val Task = Regex("^\\[([ xX])]\\s")
+private val Bar = Regex("(?<!\\\\)\\|")
 
-    private fun next(): String {
-        val line = peek().orEmpty()
-        at = minOf(at + line.length + 1, text.length)
-        return line.removeSuffix("\r")
-    }
+private fun pieces(text: String, from: Int): List<Piece> {
+    val lines = lines(text, from)
+    return generateSequence(block(lines, 0)) { block(lines, it.next) }.mapNotNull(Block::piece).toList()
+}
 
-    private fun code(start: Int, opening: String, indent: Int) {
-        val fence = opening.takeWhile { it == opening.first() }
-        val lines = ArrayList<String>()
-        while (at < text.length) {
-            val line = next()
-            val body = line.trim()
-            if (body.startsWith(fence) && body.all { it == fence.first() }) break
-            lines.add(line.drop(minOf(indent, line.length - line.trimStart().length)))
-        }
-        pieces.add(Code(start, opening.drop(fence.length).trim().substringBefore(' '), lines.joinToString("\n")))
-    }
+private fun lines(text: String, from: Int): List<Line> =
+    generateSequence(from) { start -> text.indexOf('\n', start).takeIf { it >= 0 }?.plus(1) }
+        .takeWhile { it < text.length }
+        .map { start -> Line(start, text.substring(start, text.indexOf('\n', start).takeIf { it >= 0 } ?: text.length).removeSuffix("\r")) }
+        .toList()
 
-    private fun heading(start: Int, body: String) {
-        val level = body.takeWhile { it == '#' }.length
-        pieces.add(Prose(start, inline(body.drop(level).trim().trimEnd('#').trimEnd()), heading = level))
-    }
+private fun List<Line>.after(at: Int): List<Line> = subList(at + 1, size)
 
-    private fun isTable(body: String): Boolean {
-        val under = peek()?.trim() ?: return false
-        return '|' in body && '|' in under && DELIMITER.matches(under)
-    }
-
-    private fun table(start: Int, header: String) {
-        next()
-        val rows = arrayListOf(cells(header))
-        while (peek()?.contains('|') == true) rows.add(cells(next().trim()))
-        val width = rows.first().size
-        pieces.add(Table(start, rows.map { row -> List(width) { inline(row.getOrElse(it) { "" }) } }))
-    }
-
-    private fun cells(line: String): List<String> =
-        line.removePrefix("|").removeSuffix("|").split(BAR).map { it.trim().replace("\\|", "|") }
-
-    private fun quote(start: Int, first: String) {
-        val lines = arrayListOf(first)
-        while (peek()?.trimStart()?.startsWith(">") == true) lines.add(next().trim())
-        val body = lines.joinToString("\n") { it.removePrefix(">").trim() }
-        pieces.add(Prose(start, inline(body), quote = true))
-    }
-
-    private fun prose(start: Int, first: String, indent: Int) {
-        val item = ITEM.find(first)
-        val lines = arrayListOf(if (item == null) first else first.substring(item.range.last + 1))
-        while (true) {
-            val line = peek() ?: break
-            if (startsBlock(line.trim())) break
-            lines.add(next().trimStart())
-        }
-        var body = StringBuilder()
-        lines.forEachIndexed { index, line ->
-            if (index > 0) body.append(if (lines[index - 1].endsWith("  ") || lines[index - 1].endsWith("\\")) '\n' else ' ')
-            body.append(line.trimEnd().removeSuffix("\\"))
-        }
-        var marker = item?.groupValues?.get(1)?.let { if (it.first().isDigit()) it else "•" }
-        TASK.find(body)?.takeIf { item != null }?.let { task ->
-            marker = if (task.groupValues[1] == " ") "☐" else "☑"
-            body = StringBuilder(body.substring(task.range.last + 1))
-        }
-        pieces.add(Prose(start, inline(body.toString()), indent = indent / 2, marker = marker))
-    }
-
-    private fun startsBlock(body: String) = body.isEmpty() || body.startsWith(">") || FENCE.containsMatchIn(body) ||
-        HEADING.containsMatchIn(body) || ITEM.containsMatchIn(body) || RULE.matches(body)
-
-    private companion object {
-        const val TAB = 4
-        val FENCE = Regex("^(```+|~~~+)")
-        val HEADING = Regex("^#{1,6}\\s")
-        val RULE = Regex("^(\\*\\s*){3,}$|^(-\\s*){3,}$|^(_\\s*){3,}$")
-        val DELIMITER = Regex("^\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?$")
-        val ITEM = Regex("^([-*+]|\\d{1,9}[.)])\\s+")
-        val TASK = Regex("^\\[([ xX])]\\s")
-        val BAR = Regex("(?<!\\\\)\\|")
+private fun block(lines: List<Line>, at: Int): Block? {
+    val line = lines.getOrNull(at) ?: return null
+    return when {
+        line.body.isEmpty() -> Block(null, at + 1)
+        Fence.containsMatchIn(line.body) -> code(lines, at)
+        Heading.containsMatchIn(line.body) -> Block(heading(line), at + 1)
+        Ruler.matches(line.body) -> Block(Rule(line.start), at + 1)
+        isTable(line, lines.getOrNull(at + 1)) -> table(lines, at)
+        line.body.startsWith(">") -> quote(lines, at)
+        else -> prose(lines, at)
     }
 }
+
+private fun code(lines: List<Line>, at: Int): Block {
+    val opening = lines[at]
+    val fence = opening.body.takeWhile { it == opening.body.first() }
+    val indent = indent(opening)
+    val inside = lines.after(at).takeWhile { line -> !line.body.startsWith(fence) || line.body.any { it != fence.first() } }
+    val text = inside.joinToString("\n") { it.text.drop(minOf(indent, it.text.length - it.text.trimStart().length)) }
+    val language = opening.body.drop(fence.length).trim().substringBefore(' ')
+    return Block(Code(opening.start, language, text), at + inside.size + 2)
+}
+
+private fun heading(line: Line): Piece {
+    val level = line.body.takeWhile { it == '#' }.length
+    return Prose(line.start, inline(line.body.drop(level).trim().trimEnd('#').trimEnd()), heading = level)
+}
+
+private fun isTable(header: Line, under: Line?): Boolean =
+    under != null && '|' in header.body && '|' in under.body && Delimiter.matches(under.body)
+
+private fun table(lines: List<Line>, at: Int): Block {
+    val under = lines.after(at + 1).takeWhile { '|' in it.text }
+    val rows = (listOf(lines[at]) + under).map(::cells)
+    val filled = rows.map { row -> List(rows.first().size) { inline(row.getOrElse(it) { "" }) } }
+    return Block(Table(lines[at].start, filled), at + under.size + 2)
+}
+
+private fun cells(line: Line): List<String> =
+    line.body.removePrefix("|").removeSuffix("|").split(Bar).map { it.trim().replace("\\|", "|") }
+
+private fun quote(lines: List<Line>, at: Int): Block {
+    val quoted = listOf(lines[at]) + lines.after(at).takeWhile { it.body.startsWith(">") }
+    val text = quoted.joinToString("\n") { it.body.removePrefix(">").trim() }
+    return Block(Prose(lines[at].start, inline(text), quote = true), at + quoted.size)
+}
+
+private fun prose(lines: List<Line>, at: Int): Block {
+    val first = lines[at]
+    val item = ListItem.find(first.body)
+    val more = lines.after(at).takeWhile { !startsBlock(it.body) }
+    val text = joined(listOf(first.body.substring(item?.value.orEmpty().length)) + more.map { it.text.trimStart() })
+    val task = if (item == null) null else Task.find(text)
+    val marker = when {
+        item == null -> null
+        task != null -> if (task.groupValues[1] == " ") "☐" else "☑"
+        item.value.first().isDigit() -> item.groupValues[1]
+        else -> "•"
+    }
+    val shown = inline(text.substring(task?.value.orEmpty().length))
+    return Block(Prose(first.start, shown, indent = indent(first) / 2, marker = marker), at + more.size + 1)
+}
+
+private fun joined(lines: List<String>): String =
+    lines.dropLast(1).joinToString("") { unbroken(it) + if (it.endsWith("  ") || it.endsWith("\\")) '\n' else ' ' } +
+        unbroken(lines.last())
+
+private fun unbroken(line: String) = line.trimEnd().removeSuffix("\\")
+
+private fun startsBlock(body: String) = body.isEmpty() || body.startsWith(">") ||
+    listOf(Fence, Heading, ListItem).any { it.containsMatchIn(body) } || Ruler.matches(body)
+
+private fun indent(line: Line): Int = line.text.takeWhile(Char::isWhitespace).sumOf { char: Char -> if (char == '\t') TAB else 1 }

@@ -18,7 +18,6 @@ import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -41,28 +40,15 @@ private val Changes.title: String
 @Composable
 fun ChangesScreen(store: Store, screen: Screen.Changes) {
     var scope by rememberSaveable { mutableStateOf(screen.scope) }
-    val git by remember(screen) {
-        derivedStateOf { store.shown?.takeIf { it.host == screen.host && it.thread == screen.thread }?.git }
-    }
-    var files by remember(scope) { mutableStateOf<List<FileDiff>?>(null) }
-    var problem by remember(scope) { mutableStateOf<String?>(null) }
-    var loading by remember(scope) { mutableStateOf(true) }
+    val git by remember(screen) { derivedStateOf { store.shown(screen.key)?.git } }
     val open = remember(scope) { mutableStateListOf<String>() }
-    LaunchedEffect(scope, git) {
-        loading = true
-        store.ask(screen.host, Query.Diff(screen.thread, scope))
-            .onSuccess {
-                val found = (it as? Answer.Diff)?.files.orEmpty()
-                files = withContext(Dispatchers.Default) { found.map(::FileDiff) }
-                problem = null
-            }
-            .onFailure { problem = it.message }
-        loading = false
+    val (files, problem) = rememberReply(store, screen.key.host, Query.Diff(screen.key.thread, scope), again = git) {
+        withContext(Dispatchers.Default) { Reply((it as? Answer.Diff)?.files.orEmpty().map(::FileDiff)) }
     }
     val measurer = rememberTextMeasurer()
     val letter = remember(measurer) { measurer.measure("0", Mono).size.width }
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-        Bar("Changes", store.navigator::back, git?.branch.orEmpty())
+        Bar("Changes", store::back, git?.branch.orEmpty())
         SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = Space.l, vertical = Space.xs)) {
             Changes.entries.forEachIndexed { index, choice ->
                 SegmentedButton(
@@ -72,15 +58,14 @@ fun ChangesScreen(store: Store, screen: Screen.Changes) {
                 ) { Text(choice.title, maxLines = 1, style = MaterialTheme.typography.labelLarge) }
             }
         }
-        if (loading && files == null) {
-            if (store.isOnline(screen.host)) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (files == null && problem == null) {
+            if (store.isOnline(screen.key.host)) LinearProgressIndicator(Modifier.fillMaxWidth())
             else Quiet("The changes load once connected.", Modifier.padding(Space.l))
         }
         problem?.let { Problem(it, Modifier.padding(Space.l)) }
-        val shown = files
-        if (shown?.isEmpty() == true) Quiet("No changes.", Modifier.padding(Space.l))
+        if (files?.isEmpty() == true) Quiet("No changes.", Modifier.padding(Space.l))
         LazyColumn(Modifier.weight(1f)) {
-            shown.orEmpty().forEach { diff ->
+            files.orEmpty().forEach { diff ->
                 val path = diff.file.path
                 diffFile(diff, path in open, letter) { if (!open.remove(path)) open.add(path) }
             }

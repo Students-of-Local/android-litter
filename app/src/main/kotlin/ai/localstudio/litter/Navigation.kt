@@ -1,8 +1,10 @@
 package ai.localstudio.litter
 
 import ai.localstudio.kit.Changes as Scope
-import androidx.compose.runtime.Stable
-import androidx.compose.runtime.mutableStateListOf
+
+data class ThreadKey(val host: String, val thread: String) {
+    val path: String get() = "$host/$thread"
+}
 
 sealed interface Screen {
     data object Inbox : Screen
@@ -11,42 +13,20 @@ sealed interface Screen {
     data object Fleet : Screen
     data object Settings : Screen
     data object Licenses : Screen
-    data class Thread(val host: String, val thread: String, val title: String) : Screen
-    data class Changes(val host: String, val thread: String, val scope: Scope) : Screen
+
+    sealed interface OfThread : Screen {
+        val key: ThreadKey
+    }
+
+    data class Thread(override val key: ThreadKey, val title: String) : OfThread
+    data class Changes(override val key: ThreadKey, val scope: Scope) : OfThread
 }
 
-@Stable
-class Navigator(private val onChange: () -> Unit) {
-    val stack = mutableStateListOf<Screen>(Screen.Inbox)
-    val thread: Screen.Thread? get() = stack.lastOrNull { it is Screen.Thread } as? Screen.Thread
+val List<Screen>.thread: ThreadKey? get() = filterIsInstance<Screen.Thread>().lastOrNull()?.key
 
-    fun push(screen: Screen) {
-        if (stack.last() == screen) return
-        stack.add(screen)
-        onChange()
-    }
+fun List<Screen>.with(screen: Screen): List<Screen> = if (last() == screen) this else this + screen
 
-    fun back() {
-        if (stack.size < 2) return
-        stack.removeAt(stack.lastIndex)
-        onChange()
-    }
+fun List<Screen>.back(): List<Screen> = if (size < 2) this else dropLast(1)
 
-    fun root(screen: Screen) {
-        stack.add(0, screen)
-        stack.removeRange(1, stack.size)
-        onChange()
-    }
-
-    fun leave(gone: (Screen) -> Boolean) {
-        if (stack.none(gone)) return
-        stack.removeAll(gone)
-        if (stack.isEmpty()) stack.add(Screen.Inbox)
-        onChange()
-    }
-
-    fun open(thread: Screen.Thread) {
-        root(Screen.Inbox)
-        push(thread)
-    }
-}
+fun List<Screen>.without(gone: (ThreadKey) -> Boolean): List<Screen> =
+    filterNot { it is Screen.OfThread && gone(it.key) }.ifEmpty { listOf(Screen.Inbox) }

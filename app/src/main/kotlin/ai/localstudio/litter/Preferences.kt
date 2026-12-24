@@ -7,6 +7,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
+import kotlin.properties.ReadWriteProperty
+import kotlin.reflect.KProperty
 
 enum class Appearance { System, Light, Dark }
 
@@ -22,47 +24,51 @@ data class Choice(
 
 @Stable
 class Preferences(context: Context) {
-    private val saved: SharedPreferences = context.getSharedPreferences("litter", Context.MODE_PRIVATE)
-    private var appearanceState by mutableStateOf(
-        Appearance.entries.firstOrNull { it.name == saved.getString("appearance", null) } ?: Appearance.System,
+    private val saved = context.getSharedPreferences("litter", Context.MODE_PRIVATE)
+
+    var appearance: Appearance by kept(
+        { Appearance.entries.firstOrNull { it.name == getString("appearance", null) } ?: Appearance.System },
+        { putString("appearance", it.name) },
     )
-    private var notificationsState by mutableStateOf(saved.getBoolean("notifications", true))
 
-    var appearance: Appearance
-        get() = appearanceState
-        set(value) {
-            appearanceState = value
-            saved.edit { putString("appearance", value.name) }
+    var notifications: Boolean by kept({ getBoolean("notifications", true) }, { putBoolean("notifications", it) })
+
+    var askedToNotify: Boolean by kept({ getBoolean("askedToNotify", false) }, { putBoolean("askedToNotify", it) })
+
+    var choice: Choice by kept(
+        {
+            Choice(
+                getString("host", null),
+                getString("project", null),
+                getString("provider", null),
+                getString("model", null),
+                getString("thinking", null),
+                getBoolean("worktree", false),
+                getBoolean("anywhere", false),
+            )
+        },
+        {
+            putString("host", it.host)
+            putString("project", it.project)
+            putString("provider", it.provider)
+            putString("model", it.model)
+            putString("thinking", it.thinking)
+            putBoolean("worktree", it.worktree)
+            putBoolean("anywhere", it.anywhere)
+        },
+    )
+
+    private fun <T> kept(
+        read: SharedPreferences.() -> T,
+        write: SharedPreferences.Editor.(T) -> Unit,
+    ): ReadWriteProperty<Preferences, T> = object : ReadWriteProperty<Preferences, T> {
+        private var shown by mutableStateOf(saved.read())
+
+        override fun getValue(thisRef: Preferences, property: KProperty<*>): T = shown
+
+        override fun setValue(thisRef: Preferences, property: KProperty<*>, value: T) {
+            shown = value
+            saved.edit { write(value) }
         }
-
-    var notifications: Boolean
-        get() = notificationsState
-        set(value) {
-            notificationsState = value
-            saved.edit { putBoolean("notifications", value) }
-        }
-
-    var askedToNotify: Boolean
-        get() = saved.getBoolean("askedToNotify", false)
-        set(value) = saved.edit { putBoolean("askedToNotify", value) }
-
-    var choice: Choice
-        get() = Choice(
-            saved.getString("host", null),
-            saved.getString("project", null),
-            saved.getString("provider", null),
-            saved.getString("model", null),
-            saved.getString("thinking", null),
-            saved.getBoolean("worktree", false),
-            saved.getBoolean("anywhere", false),
-        )
-        set(value) = saved.edit {
-            putString("host", value.host)
-            putString("project", value.project)
-            putString("provider", value.provider)
-            putString("model", value.model)
-            putString("thinking", value.thinking)
-            putBoolean("worktree", value.worktree)
-            putBoolean("anywhere", value.anywhere)
-        }
+    }
 }

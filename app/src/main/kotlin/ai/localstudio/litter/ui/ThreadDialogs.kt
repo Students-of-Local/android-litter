@@ -5,6 +5,7 @@ import ai.localstudio.kit.InboxRow
 import ai.localstudio.kit.Shelf
 import ai.localstudio.litter.R
 import ai.localstudio.litter.Store
+import ai.localstudio.litter.key
 import ai.localstudio.litter.moment
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.rememberScrollState
@@ -44,7 +45,7 @@ fun ThreadDialogs(store: Store, asked: Asked, onAsk: (Asked?) -> Unit) {
         is Asked.Menu -> ThreadMenu(store, row, onAsk)
         is Asked.Rename -> RenameDialog(row.row.title, { onAsk(null) }) { store.act(row.host, Action.Rename(id, it)) }
         is Asked.Snooze -> SnoozeSheet({ onAsk(null) }) { store.act(row.host, Action.Snooze(id, it)) }
-        is Asked.Delete -> DeleteDialog(row.row.title, { onAsk(null) }) { store.delete(row.host, id) }
+        is Asked.Delete -> DeleteDialog(row.row.title, { onAsk(null) }) { store.delete(row.key) }
     }
 }
 
@@ -76,7 +77,7 @@ private fun ThreadMenu(store: Store, row: InboxRow, onAsk: (Asked?) -> Unit) = S
         Line("Fork", { act(Action.Fork(id)) }, icon = R.drawable.ic_call_split)
         Line("Archive", {
             onAsk(null)
-            store.archive(row.host, id)
+            store.archive(row.key)
         }, icon = R.drawable.ic_archive)
         Line("Delete", { onAsk(Asked.Delete(row)) }, icon = R.drawable.ic_delete, danger = true)
     }

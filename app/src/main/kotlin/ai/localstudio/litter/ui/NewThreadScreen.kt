@@ -50,7 +50,7 @@ private enum class Picking { Host, Project, Model, Thinking }
 
 @Composable
 fun NewThreadScreen(store: Store) {
-    var choice by remember { mutableStateOf(store.preferences.choice) }
+    val choice = store.preferences.choice
     var picking by remember { mutableStateOf<Picking?>(null) }
     val branch = rememberTextFieldState("local-studio/${System.currentTimeMillis()}")
     val draft = remember { store.drafts.of(Drafts.NEW) }
@@ -64,10 +64,9 @@ fun NewThreadScreen(store: Store) {
     val levels = model?.thinkingLevels.orEmpty()
     val thinking = choice.thinking?.takeIf { it in levels }
     val worktree = choice.worktree && project?.isGit == true
-    val starting = store.starting != null
+    val starting = store.starting
 
     fun choose(next: Choice) {
-        choice = next
         store.preferences.choice = next
     }
 
@@ -76,7 +75,7 @@ fun NewThreadScreen(store: Store) {
             .fillMaxSize()
             .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Bottom)),
     ) {
-        Bar("New thread", store.navigator::back)
+        Bar("New thread", store::back)
         ConnectionLines(store, host.id)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             if (hosts.size > 1) Line("Computer", { picking = Picking.Host }, detail = if (anywhere) LEAST_BUSY else host.name, icon = R.drawable.ic_dns)

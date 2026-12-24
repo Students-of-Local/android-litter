@@ -7,8 +7,6 @@ import ai.localstudio.kit.Level
 import ai.localstudio.kit.Outbound
 import ai.localstudio.litter.Cell
 import ai.localstudio.litter.Entry
-import ai.localstudio.litter.EntryType
-import ai.localstudio.litter.Markdown
 import ai.localstudio.litter.R
 import ai.localstudio.litter.counted
 import ai.localstudio.litter.duration
@@ -51,21 +49,17 @@ sealed interface Opened {
 
 @Composable
 fun EntryRow(entry: Entry, onOpen: (Opened) -> Unit, modifier: Modifier = Modifier) = Column(modifier.fillMaxWidth()) {
-    if (entry.type == EntryType.Tools) {
-        ToolGroup(entry, onOpen)
-        return@Column
-    }
     val cell = entry.cells.first()
     when (val kind = cell.item.kind) {
         is ItemKind.User -> UserRow(kind, onOpen)
         is ItemKind.Assistant -> AssistantRow(cell, kind, onOpen)
+        is ItemKind.Tool -> ToolGroup(entry, onOpen)
         is ItemKind.Turn -> TurnRow(kind, onOpen)
         is ItemKind.Notice -> NoticeRow(kind)
         is ItemKind.Compaction -> Fold("Context compacted from ${tokens(kind.tokensBefore.toLong())} tokens", R.drawable.ic_compress) {
             MarkdownText(kind.summary)
         }
         is ItemKind.Report -> ReportRow(kind)
-        is ItemKind.Tool -> Unit
     }
 }
 
@@ -126,21 +120,15 @@ fun OutboundRow(message: Outbound, onRetry: () -> Unit, onDiscard: () -> Unit) =
 @Composable
 private fun AssistantRow(cell: Cell, kind: ItemKind.Assistant, onOpen: (Opened) -> Unit) =
     Column(verticalArrangement = Arrangement.spacedBy(Space.m)) {
-        val formatted = cell.formatted
         kind.blocks.forEachIndexed { index, block ->
             val last = index == kind.blocks.lastIndex
             when (block) {
                 is Block.Text -> if (block.text.isNotBlank()) {
-                    SelectionContainer { MarkdownView(formatted.getOrNull(index) ?: Markdown.plain(block.text)) }
+                    SelectionContainer { MarkdownText(block.text, MaterialTheme.typography.bodyLarge, kind.streaming) }
                 }
                 is Block.Thinking -> if (block.text.isNotBlank()) {
                     Fold(if (kind.streaming && last) "Thinking" else "Thought", R.drawable.ic_psychology) {
-                        SelectionContainer {
-                            MarkdownView(
-                                formatted.getOrNull(index) ?: Markdown.plain(block.text),
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                        }
+                        SelectionContainer { MarkdownText(block.text, streaming = kind.streaming) }
                     }
                 }
             }

@@ -61,6 +61,6 @@ class MainActivity : ComponentActivity() {
     private fun follow(intent: Intent) {
         val store = store ?: return
         intent.dataString?.let(store::offer)
-        Notifications.thread(intent)?.let(store.navigator::open)
+        Notifications.thread(intent)?.let(store::open)
     }
 }

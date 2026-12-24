@@ -32,18 +32,18 @@ import androidx.compose.ui.platform.LocalContext
 fun SettingsScreen(store: Store) {
     var forgetting by remember { mutableStateOf<HostView?>(null) }
     Column(Modifier.fillMaxSize()) {
-        Bar("Settings", store.navigator::back)
+        Bar("Settings", store::back)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding()) {
             item { SectionTitle("Computers") }
             items(store.hosts.orEmpty(), HostView::id) { host -> HostLine(host) { forgetting = host } }
-            item { Line("Pair another", { store.navigator.push(Screen.Pair) }, icon = R.drawable.ic_add) }
+            item { Line("Pair another", { store.push(Screen.Pair) }, icon = R.drawable.ic_add) }
             item { SectionTitle("Appearance") }
             item { AppearanceChoice(store) }
             item { SectionTitle("Notifications") }
             item { NotificationSwitch(store) }
             item { SectionTitle("About") }
             item { Line("Version", null, detail = "${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})") }
-            item { Line("Licenses", { store.navigator.push(Screen.Licenses) }) { Symbol(R.drawable.ic_chevron_right) } }
+            item { Line("Licenses", { store.push(Screen.Licenses) }) { Symbol(R.drawable.ic_chevron_right) } }
         }
     }
     forgetting?.let { host ->
@@ -124,7 +124,7 @@ private val Licenses = listOf(
 
 @Composable
 fun LicensesScreen(store: Store) = Column(Modifier.fillMaxSize()) {
-    Bar("Licenses", store.navigator::back)
+    Bar("Licenses", store::back)
     LazyColumn(Modifier.fillMaxSize(), contentPadding = listPadding()) {
         items(Licenses) { (name, license) -> Line(name, null, detail = license) }
     }

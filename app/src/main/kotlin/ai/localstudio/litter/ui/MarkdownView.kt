@@ -29,6 +29,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -45,24 +47,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 @Composable
-fun MarkdownText(source: String, modifier: Modifier = Modifier) {
-    val markdown by produceState(Markdown.Cache.get(source) ?: Markdown.plain(source), source) {
-        value = withContext(Dispatchers.Default) { Markdown.of(source, null) }.also(Markdown.Cache::keep)
+fun MarkdownText(source: String, style: TextStyle = MaterialTheme.typography.bodyMedium, streaming: Boolean = false) {
+    val latest by rememberUpdatedState(source to streaming)
+    val markdown by produceState(Markdown.Cache.get(source) ?: Markdown.plain(source)) {
+        snapshotFlow { latest }
+            .runningFold(Markdown.Cache.get(source)) { before, (text, grows) ->
+                withContext(Dispatchers.Default) { if (grows) Markdown.of(text, before) else Markdown.Cache.read(text) }
+            }
+            .filterNotNull()
+            .collect { value = it }
     }
-    MarkdownView(markdown, modifier, MaterialTheme.typography.bodyMedium)
-}
-
-@Composable
-fun MarkdownView(
-    markdown: Markdown,
-    modifier: Modifier = Modifier,
-    style: TextStyle = MaterialTheme.typography.bodyLarge,
-) = Column(modifier.fillMaxWidth(), Arrangement.spacedBy(Space.m)) {
-    markdown.pieces.forEach { piece -> key(piece.start) { PieceView(piece, style) } }
+    Column(Modifier.fillMaxWidth(), Arrangement.spacedBy(Space.m)) {
+        markdown.pieces.forEach { piece -> key(piece.start) { PieceView(piece, style) } }
+    }
 }
 
 @Composable

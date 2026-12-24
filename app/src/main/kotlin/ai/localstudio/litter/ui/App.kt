@@ -2,9 +2,9 @@ package ai.localstudio.litter.ui
 
 import ai.localstudio.kit.Level
 import ai.localstudio.litter.Launch
-import ai.localstudio.litter.Navigator
 import ai.localstudio.litter.Screen
 import ai.localstudio.litter.Store
+import ai.localstudio.litter.back
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedContentTransitionScope
@@ -59,7 +59,7 @@ fun App(store: Store) = Surface(Modifier.fillMaxSize(), color = MaterialTheme.co
         store.messages.remove(message)
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
-        if (maxWidth >= Size.wide && store.navigator.stack.first() == Screen.Inbox) {
+        if (maxWidth >= Size.wide && store.stack.first() == Screen.Inbox) {
             Row {
                 Box(Modifier.width(Size.list).fillMaxHeight()) { InboxScreen(store) }
                 VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -74,25 +74,24 @@ fun App(store: Store) = Surface(Modifier.fillMaxSize(), color = MaterialTheme.co
 
 @Composable
 private fun ScreenStack(store: Store, wide: Boolean, modifier: Modifier) {
-    val navigator = store.navigator
-    val top = navigator.stack.last()
+    val top = store.stack.last()
     val scope = rememberCoroutineScope()
     val saved = rememberSaveableStateHolder()
     val seek = remember { SeekableTransitionState(top) }
     LaunchedEffect(top) { seek.animateTo(top) }
-    PredictiveBackHandler(navigator.stack.size > 1) { progress ->
-        val leaving = navigator.stack.last()
-        val previous = navigator.stack[navigator.stack.lastIndex - 1]
+    PredictiveBackHandler(store.stack.size > 1) { progress ->
+        val leaving = store.stack.last()
+        val previous = store.stack.back().last()
         try {
             progress.collect { seek.seekTo(it.progress, previous) }
-            navigator.back()
+            store.back()
             saved.removeState(leaving.toString())
         } catch (cancelled: CancellationException) {
             scope.launch { seek.animateTo(leaving) }
             throw cancelled
         }
     }
-    rememberTransition(seek, "screens").AnimatedContent(modifier, { motion(navigator) }) { screen ->
+    rememberTransition(seek, "screens").AnimatedContent(modifier, { motion(store.stack) }) { screen ->
         saved.SaveableStateProvider(screen.toString()) {
             when (screen) {
                 Screen.Inbox -> if (wide) Nothing() else InboxScreen(store)
@@ -108,12 +107,12 @@ private fun ScreenStack(store: Store, wide: Boolean, modifier: Modifier) {
     }
 }
 
-private fun AnimatedContentTransitionScope<Screen>.motion(navigator: Navigator): ContentTransform {
+private fun AnimatedContentTransitionScope<Screen>.motion(stack: List<Screen>): ContentTransform {
     if (initialState is Screen.Thread && targetState is Screen.Thread) {
         return EnterTransition.None togetherWith ExitTransition.None
     }
-    val from = navigator.stack.indexOf(initialState)
-    val forward = from >= 0 && navigator.stack.indexOf(targetState) > from
+    val from = stack.indexOf(initialState)
+    val forward = from >= 0 && stack.indexOf(targetState) > from
     val sign = if (forward) 1 else -1
     return (slideInHorizontally { sign * it / 6 } + fadeIn()) togetherWith
         (slideOutHorizontally { -sign * it / 6 } + fadeOut())

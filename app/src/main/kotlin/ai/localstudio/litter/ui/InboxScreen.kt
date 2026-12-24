@@ -1,11 +1,12 @@
 package ai.localstudio.litter.ui
 
 import ai.localstudio.kit.InboxGroup
-import ai.localstudio.kit.InboxRow
 import ai.localstudio.litter.R
 import ai.localstudio.litter.Screen
 import ai.localstudio.litter.Store
 import ai.localstudio.litter.counted
+import ai.localstudio.litter.key
+import ai.localstudio.litter.thread
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -67,7 +68,7 @@ fun InboxScreen(store: Store) {
         },
         floatingActionButton = {
             if (!searching) {
-                FloatingActionButton({ store.navigator.push(Screen.NewThread) }) {
+                FloatingActionButton({ store.push(Screen.NewThread) }) {
                     Symbol(R.drawable.ic_add, label = "New thread", size = 24.dp)
                 }
             }
@@ -84,8 +85,8 @@ fun InboxScreen(store: Store) {
 @Composable
 private fun InboxBar(store: Store, onSearch: () -> Unit) = Bar("Threads", null) {
     SymbolButton(R.drawable.ic_search, "Search", onSearch)
-    SymbolButton(R.drawable.ic_memory, "Models on your machines", { store.navigator.push(Screen.Fleet) })
-    SymbolButton(R.drawable.ic_settings, "Settings", { store.navigator.push(Screen.Settings) })
+    SymbolButton(R.drawable.ic_memory, "Models on your machines", { store.push(Screen.Fleet) })
+    SymbolButton(R.drawable.ic_settings, "Settings", { store.push(Screen.Settings) })
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -121,9 +122,9 @@ private fun Inbox(store: Store, onAsk: (Asked) -> Unit) {
                     }
                 }
                 if (expanded) {
-                    items(section.rows, { "${it.host}/${it.row.id}" }, { "row" }) { row ->
+                    items(section.rows, { it.key.path }, { "row" }) { row ->
                         SwipeRow(store, row, onAsk, Modifier.animateItem()) {
-                            ThreadRow(row, now, severalHosts, isOpen(store, row), { openThread(store, row) }) {
+                            ThreadRow(row, now, severalHosts, store.stack.thread == row.key, { store.open(Screen.Thread(row.key, row.row.title)) }) {
                                 onAsk(Asked.Menu(row))
                             }
                         }
@@ -133,12 +134,6 @@ private fun Inbox(store: Store, onAsk: (Asked) -> Unit) {
         }
     }
 }
-
-private fun isOpen(store: Store, row: InboxRow) =
-    store.navigator.thread?.let { it.host == row.host && it.thread == row.row.id } == true
-
-private fun openThread(store: Store, row: InboxRow) =
-    store.navigator.open(Screen.Thread(row.host, row.row.id, row.row.title))
 
 @Composable
 fun listPadding(): PaddingValues =

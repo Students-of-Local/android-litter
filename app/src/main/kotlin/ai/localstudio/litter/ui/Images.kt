@@ -6,6 +6,7 @@ import ai.localstudio.kit.Query
 import ai.localstudio.kit.Thumbnail
 import ai.localstudio.litter.R
 import ai.localstudio.litter.Store
+import ai.localstudio.litter.ThreadKey
 import ai.localstudio.litter.counted
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.Image
@@ -23,7 +24,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -88,25 +88,17 @@ fun Thumbnails(thumbnails: List<Thumbnail>, count: UInt, onOpen: (Int) -> Unit) 
 }
 
 @Composable
-fun ImageDialog(store: Store, host: String, thread: String, source: ImageSource, onDismiss: () -> Unit) {
-    var picture by remember { mutableStateOf<ImageBitmap?>(null) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(source) {
-        store.ask(host, Query.Image(thread, source))
-            .onSuccess { answer ->
-                val data = (answer as? Answer.Image)?.image?.data
-                picture = data?.let { withContext(Dispatchers.Default) { decode(it, FULL_SIDE) } }
-                if (picture == null) problem = "This image cannot be shown."
-            }
-            .onFailure { problem = it.message }
+fun ImageDialog(store: Store, key: ThreadKey, source: ImageSource, onDismiss: () -> Unit) {
+    val (picture, problem) = rememberReply(store, key.host, Query.Image(key.thread, source)) { answer ->
+        val data = (answer as? Answer.Image)?.image?.data
+        val decoded = data?.let { withContext(Dispatchers.Default) { decode(it, FULL_SIDE) } }
+        Reply(decoded, "This image cannot be shown.".takeIf { decoded == null })
     }
     Dialog(onDismiss, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-            val shown = picture
-            val failure = problem
             when {
-                shown != null -> Zoomable(shown)
-                failure != null -> Problem(failure, Modifier.align(Alignment.Center).padding(Space.xl))
+                picture != null -> Zoomable(picture)
+                problem != null -> Problem(problem, Modifier.align(Alignment.Center).padding(Space.xl))
                 else -> CircularProgressIndicator(Modifier.align(Alignment.Center))
             }
             SymbolButton(R.drawable.ic_close, "Close", onDismiss, Modifier.safeDrawingPadding().align(Alignment.TopEnd))

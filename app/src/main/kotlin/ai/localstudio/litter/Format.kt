@@ -45,12 +45,10 @@ fun remaining(until: Long, now: Long): String {
 }
 
 fun moment(at: Long): String =
-    DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).format(local(at))
+    DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT).format(Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault()))
 
 fun tokens(count: Long): String = when {
     count < 1_000 -> "$count"
     count < 1_000_000 -> "${count / 1_000}k"
     else -> String.format(Locale.getDefault(), "%.1fM", count / 1_000_000.0)
 }
-
-private fun local(at: Long) = Instant.ofEpochMilli(at).atZone(ZoneId.systemDefault())

@@ -11,6 +11,7 @@ import ai.localstudio.litter.Cell
 import ai.localstudio.litter.Entry
 import ai.localstudio.litter.R
 import ai.localstudio.litter.Store
+import ai.localstudio.litter.ThreadKey
 import ai.localstudio.litter.counted
 import ai.localstudio.litter.duration
 import androidx.compose.foundation.clickable
@@ -30,11 +31,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -54,7 +51,7 @@ val ToolKind.symbol: Int
         ToolKind.OTHER -> R.drawable.ic_build
     }
 
-private val ToolState.running get() = this == ToolState.PENDING || this == ToolState.RUNNING
+val ToolState.running: Boolean get() = this == ToolState.PENDING || this == ToolState.RUNNING
 
 private fun phrase(kind: ToolKind, count: Int): String = when (kind) {
     ToolKind.READ -> "read ${counted(count, "file")}"
@@ -129,20 +126,16 @@ private fun ToolStateMark(state: ToolState) = when (state) {
 }
 
 @Composable
-fun ToolSheet(store: Store, host: String, thread: String, cell: Cell, onOpen: (Opened) -> Unit, onDismiss: () -> Unit) {
+fun ToolSheet(store: Store, key: ThreadKey, cell: Cell, onOpen: (Opened) -> Unit, onDismiss: () -> Unit) {
     val tool = cell.item.kind as? ItemKind.Tool ?: return
     val clipped = remember(tool) { tool.arguments.isCut || tool.output.isCut }
-    var whole by remember { mutableStateOf<Answer.Item?>(null) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(tool.arguments.size, tool.output.size, tool.state) {
-        if (!clipped && tool.file == null) return@LaunchedEffect
-        store.ask(host, Query.Item(thread, cell.index.toULong()))
-            .onSuccess {
-                whole = it as? Answer.Item
-                problem = null
-            }
-            .onFailure { problem = it.message }
-    }
+    val (whole, problem) = rememberItem(
+        store,
+        key,
+        cell,
+        asks = clipped || tool.file != null,
+        again = Triple(tool.arguments.size, tool.output.size, tool.state),
+    )
     val started = tool.startedAt
     val ended = tool.endedAt
     val arguments = whole?.arguments ?: tool.arguments.text
@@ -157,12 +150,12 @@ fun ToolSheet(store: Store, host: String, thread: String, cell: Cell, onOpen: (O
                     Quiet(tool.name)
                     if (started != null && ended != null) Quiet(duration(ended - started))
                     if (started != null && ended == null && tool.state.running) Elapsed(started)
-                    if (clipped && whole == null && problem == null && store.isOnline(host)) {
+                    if (clipped && whole == null && problem == null && store.isOnline(key.host)) {
                         CircularProgressIndicator(Modifier.size(Size.mark), strokeWidth = 2.dp)
                     }
                 }
             }
-            if (clipped && whole == null && !store.isOnline(host)) {
+            if (clipped && whole == null && !store.isOnline(key.host)) {
                 item { Quiet("The full text loads once connected.", Modifier.padding(horizontal = Space.l)) }
             }
             problem?.let { item { Problem("The full text did not load. $it", Modifier.padding(Space.l)) } }
@@ -187,20 +180,21 @@ fun ToolSheet(store: Store, host: String, thread: String, cell: Cell, onOpen: (O
 private val Clip.isCut: Boolean get() = size > text.encodeToByteArray().size.toULong()
 
 @Composable
-fun FilesSheet(store: Store, host: String, thread: String, cell: Cell, onDismiss: () -> Unit) {
-    var diff by remember { mutableStateOf<List<String>?>(null) }
-    var problem by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(cell) {
-        store.ask(host, Query.Item(thread, cell.index.toULong()))
-            .onSuccess { diff = (it as? Answer.Item)?.diff?.lines().orEmpty() }
-            .onFailure { problem = it.message }
-    }
+private fun rememberItem(store: Store, key: ThreadKey, cell: Cell, asks: Boolean, again: Any?): Reply<Answer.Item> {
+    val index = remember(cell) { store.page.index(cell) }
+    val query = Query.Item(key.thread, (index ?: 0L).toULong())
+    return rememberReply(store, key.host, query, asks && index != null, again) { Reply(it as? Answer.Item) }
+}
+
+@Composable
+fun FilesSheet(store: Store, key: ThreadKey, cell: Cell, onDismiss: () -> Unit) {
+    val (whole, problem) = rememberItem(store, key, cell, asks = true, again = null)
+    val lines = whole?.let { it.diff?.lines().orEmpty() }
     Sheet(onDismiss, "Changed files", tall = true) {
         LazyColumn(Modifier.fillMaxWidth()) {
-            val lines = diff
             when {
-                problem != null -> item { Problem(problem.orEmpty(), Modifier.padding(Space.l)) }
-                lines == null && !store.isOnline(host) ->
+                problem != null -> item { Problem(problem, Modifier.padding(Space.l)) }
+                lines == null && !store.isOnline(key.host) ->
                     item { Quiet("The changes load once connected.", Modifier.padding(Space.l)) }
                 lines == null -> item { CircularProgressIndicator(Modifier.padding(Space.l)) }
                 lines.isEmpty() -> item { Quiet("The diff is not available any more.", Modifier.padding(Space.l)) }

@@ -40,8 +40,9 @@ fun TranscriptList(
     val list = rememberLazyListState()
     val reading = remember(list) { Reading(list) }
     val scope = rememberCoroutineScope()
-    val transcript = store.transcript
-    val entries = transcript.entries
+    val entries = store.entries
+    val first = store.page.first
+    val goal = store.page.goal
     val row = Modifier.widthIn(max = Size.reading).fillMaxWidth()
     val nearTop by remember {
         derivedStateOf {
@@ -49,10 +50,9 @@ fun TranscriptList(
             last >= list.layoutInfo.totalItemsCount - OLDER_WITHIN
         }
     }
-    LaunchedEffect(nearTop, live, transcript.first) {
-        if (nearTop && live && transcript.first > 0) store.loadOlder()
+    LaunchedEffect(nearTop, live, first) {
+        if (nearTop && live && first > 0) store.loadOlder()
     }
-    val goal = transcript.goal
     LaunchedEffect(goal) {
         if (goal == null) return@LaunchedEffect
         val at = entries.indexOfFirst { entry -> entry.cells.any { it.id == goal } }
@@ -62,7 +62,7 @@ fun TranscriptList(
             val size = list.layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }?.size
             if (size != null) list.scrollToItem(index, size - list.layoutInfo.viewportEndOffset)
         }
-        transcript.reached()
+        store.reached()
     }
     Box(modifier) {
         CompositionLocalProvider(LocalReading provides reading) {
@@ -87,7 +87,7 @@ fun TranscriptList(
                     val entry = entries[entries.lastIndex - at]
                     EntryRow(entry, onOpen, remember(entry.key) { with(reading) { row.track(entry.key) } })
                 }
-                if (transcript.first > 0) {
+                if (first > 0) {
                     item("older", "older") { Quiet("Older messages load as you scroll.") }
                 }
             }

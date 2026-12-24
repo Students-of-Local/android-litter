@@ -42,7 +42,7 @@ fun FleetScreen(store: Store) {
         }
     }
     Column(Modifier.fillMaxSize()) {
-        Bar("Models on your machines", store.navigator::back) {
+        Bar("Models on your machines", store::back) {
             SymbolButton(R.drawable.ic_refresh, "Refresh", { round++ })
         }
         ConnectionLines(store)

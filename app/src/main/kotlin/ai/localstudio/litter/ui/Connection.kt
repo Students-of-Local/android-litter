@@ -86,7 +86,7 @@ fun ConnectionLines(store: Store, only: String? = null) {
                 value = true
             }
             if (found != null && waited) {
-                TroubleLine(found) { if (found.pairs) store.navigator.push(Screen.Pair) else reason = found }
+                TroubleLine(found) { if (found.pairs) store.push(Screen.Pair) else reason = found }
             }
         }
     }

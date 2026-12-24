@@ -39,24 +39,25 @@ private enum class GitDialog { Commit, OpenPull }
 fun GitActions(store: Store, screen: Screen.Changes, git: Git) {
     var dialog by remember { mutableStateOf<GitDialog?>(null) }
     val links = LocalUriHandler.current
+    val thread = screen.key.thread
     val pull = git.pull
     val working = store.working
-    fun act(title: String, action: Action) = store.git(screen.host, title, action)
+    fun act(title: String, action: Action) = store.git(screen.key.host, title, action)
     val idle = working == null
     val canPush = git.hasRemote && (git.ahead > 0u || git.upstream == null)
     val canOpenPull = git.hasRemote && pull == null && git.branch != null && git.branch != (git.defaultBranch ?: "main")
     Column {
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         if (working != null) LinearProgressIndicator(Modifier.fillMaxWidth())
-        Quiet(working?.second ?: standing(git), Modifier.padding(start = Space.l, end = Space.l, top = Space.s))
+        Quiet(working ?: standing(git), Modifier.padding(start = Space.l, end = Space.l, top = Space.s))
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = Space.l, vertical = Space.xs),
             Arrangement.spacedBy(Space.s),
         ) {
             FilledTonalButton({ dialog = GitDialog.Commit }, enabled = idle && git.changedFiles > 0u) { Text("Commit") }
-            FilledTonalButton({ act("Pushing…", Action.Push(screen.thread)) }, enabled = idle && canPush) { Text("Push") }
+            FilledTonalButton({ act("Pushing…", Action.Push(thread)) }, enabled = idle && canPush) { Text("Push") }
             FilledTonalButton(
-                { act("Pulling…", Action.Pull(screen.thread)) },
+                { act("Pulling…", Action.Pull(thread)) },
                 enabled = idle && git.upstream != null && git.behind > 0u,
             ) { Text("Pull") }
             if (pull != null) {
@@ -70,9 +71,9 @@ fun GitActions(store: Store, screen: Screen.Changes, git: Git) {
         }
     }
     when (dialog) {
-        GitDialog.Commit -> CommitSheet({ dialog = null }) { act("Committing…", Action.Commit(screen.thread, it)) }
+        GitDialog.Commit -> CommitSheet({ dialog = null }) { act("Committing…", Action.Commit(thread, it)) }
         GitDialog.OpenPull -> PullSheet({ dialog = null }) { title, body, draft ->
-            act("Opening the pull request…", Action.OpenPull(screen.thread, title, body, draft))
+            act("Opening the pull request…", Action.OpenPull(thread, title, body, draft))
         }
         null -> Unit
     }

@@ -48,7 +48,7 @@ fun PairScreen(store: Store) {
     val pairing = store.pairing
     DisposableEffect(Unit) { onDispose(store::clearPairing) }
     Column(Modifier.fillMaxSize().navigationBarsPadding()) {
-        Bar("Pair", if (store.navigator.stack.size > 1) store.navigator::back else null)
+        Bar("Pair", if (store.stack.size > 1) store::back else null)
         if (pairing is Pairing.Offered) OfferPart(pairing.offer, { store.pair(pairing.link) }, store::clearPairing)
         else ScanPart(store, pairing)
     }
@@ -76,7 +76,7 @@ private fun ColumnScope.ScanPart(store: Store, pairing: Pairing) {
     }
     when (pairing) {
         Pairing.Idle, is Pairing.Offered -> Unit
-        Pairing.Working -> Row(
+        is Pairing.Working -> Row(
             Modifier.padding(horizontal = Space.l),
             Arrangement.spacedBy(Space.m),
             Alignment.CenterVertically,
@@ -99,7 +99,7 @@ private fun ColumnScope.ScanPart(store: Store, pairing: Pairing) {
             }
         },
         Modifier.fillMaxWidth().padding(Space.l),
-        enabled = pairing != Pairing.Working,
+        enabled = pairing !is Pairing.Working,
     ) {
         Symbol(R.drawable.ic_content_paste, size = Size.mark)
         Text("Paste Link", Modifier.padding(start = Space.s))
