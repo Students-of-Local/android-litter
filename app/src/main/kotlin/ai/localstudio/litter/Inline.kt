@@ -20,7 +20,7 @@ private val Struck = SpanStyle(textDecoration = TextDecoration.LineThrough)
 private val Mono = SpanStyle(fontFamily = FontFamily.Monospace, background = CodeTint)
 private val LinkLook = TextLinkStyles(SpanStyle(color = LinkColor, textDecoration = TextDecoration.Underline))
 private val WebAddress = Regex("^https?://[^\\s<>\"`]+")
-private val Marks = "\\`*_~[!h<".toCharArray()
+private const val Marks = "\\`*_~[!<"
 
 private class Span(val text: AnnotatedString, val end: Int)
 
@@ -48,9 +48,12 @@ private fun marked(text: String, at: Int, to: Int): Span? = when (text[at]) {
 }
 
 private fun plain(text: String, at: Int, to: Int): Span {
-    val end = text.indexOfAny(Marks, at + 1).takeIf { it in 0..<to } ?: to
+    val end = (at + 1..<to).firstOrNull { startsMark(text, it) } ?: to
     return Span(AnnotatedString(text.substring(at, end)), end)
 }
+
+private fun startsMark(text: String, at: Int): Boolean =
+    if (text[at] == 'h') text.startsWith("http", at) else text[at] in Marks
 
 private fun escape(text: String, at: Int, to: Int): Span? = text.getOrNull(at + 1)
     ?.takeIf { at + 1 < to && !it.isLetterOrDigit() && !it.isWhitespace() }
