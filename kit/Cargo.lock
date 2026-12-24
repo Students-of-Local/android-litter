@@ -947,7 +947,7 @@ dependencies = [
 [[package]]
 name = "local-studio-remote"
 version = "0.1.0"
-source = "git+https://github.com/Students-of-Local/local-studio?branch=main#2be28eaa860b5d45c1e2a34d8d2477269967d8b3"
+source = "git+https://github.com/Students-of-Local/local-studio?branch=main#7c7089f266477f4ef142d9bc9d6fb066ca658b38"
 dependencies = [
  "base64",
  "flate2",
