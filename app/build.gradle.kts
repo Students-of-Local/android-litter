@@ -83,11 +83,10 @@ composeCompiler {
 val buildKit = tasks.register<Exec>("buildKit") {
     group = "build"
     description = "Builds the Rust kit and its Kotlin bindings"
-    val repository = rootDir.resolve("../..").canonicalFile
-    val script = repository.resolve("tools/kit-android.sh")
+    val script = rootDir.resolve("tools/kit.sh")
     val cargoConfig = providers.environmentVariable("KIT_CARGO_CONFIG").orElse("")
     val localSources = Regex("path=\"([^\"]+)\"").find(cargoConfig.get())?.groupValues?.get(1)
-    inputs.files(fileTree(repository.resolve("kit")) { exclude("target/**") }, script, file("uniffi.toml"))
+    inputs.files(fileTree(rootDir.resolve("kit")) { exclude("target/**") }, script, file("uniffi.toml"))
         .withPropertyName("kitSources")
         .withPathSensitivity(PathSensitivity.RELATIVE)
     localSources?.let {

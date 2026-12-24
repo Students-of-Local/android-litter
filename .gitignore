@@ -1,0 +1,10 @@
+.gradle/
+.kotlin/
+build/
+**/target/
+local.properties
+.idea/
+*.iml
+*.log
+__pycache__/
+.DS_Store

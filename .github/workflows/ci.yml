@@ -2,10 +2,10 @@ name: CI
 
 on:
   pull_request:
-    paths: [apps/**, kit/**, tools/**, .github/workflows/ci.yml]
+    paths-ignore: ['**.md', LICENSE]
   push:
     branches: [main]
-    paths: [apps/**, kit/**, tools/**, .github/workflows/ci.yml]
+    paths-ignore: ['**.md', LICENSE]
   workflow_dispatch:
 
 permissions:
@@ -16,61 +16,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  ios:
-    runs-on: macos-26
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: |
-            ~/.cargo/registry
-            ~/.cargo/git
-            kit/target
-          key: ios-${{ hashFiles('kit/Cargo.lock', 'kit/rust-toolchain.toml') }}
-      - name: Kit
-        run: tools/kit-ios.sh simulator
-      - name: Project
-        run: |
-          command -v xcodegen >/dev/null || brew install xcodegen
-          cd apps/ios && xcodegen
-      - name: Build
-        run: |
-          set -o pipefail
-          cd apps/ios
-          xcodebuild -project Litter.xcodeproj -scheme Litter -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath build ARCHS=arm64 CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= SWIFT_TREAT_WARNINGS_AS_ERRORS=YES \
-            build-for-testing | tee build.log | grep -E 'error:|warning:|BUILD|TEST BUILD' || true
-          grep -q 'TEST BUILD SUCCEEDED' build.log
-      - name: Pair screen on a simulator
-        run: |
-          cd apps/ios
-          device=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone 1[0-9][^(]*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')
-          xcodebuild -project Litter.xcodeproj -scheme Litter -destination "id=$device" -derivedDataPath build \
-            -resultBundlePath build/ui.xcresult -only-testing:LitterUITests/PairScreenTests test-without-building
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: host
-        with:
-          path: ~/host
-          key: host-${{ runner.os }}-${{ hashFiles('kit/Cargo.lock', 'tools/flow/get-host.sh') }}
-      - name: The host this app is pinned to
-        if: steps.host.outputs.cache-hit != 'true'
-        run: bash tools/flow/get-host.sh "$HOME/host"
-      - name: Pair, send, the computer goes and comes back
-        run: |
-          device=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone 1[0-9][^(]*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')
-          bash tools/flow/ios.sh "$RUNNER_TEMP/run" ~/host/local-studio-host ~/host/engine/eukhe "$device"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
-        with:
-          name: ios
-          path: |
-            apps/ios/build.log
-            apps/ios/build/ui.xcresult
-            ${{ runner.temp }}/run/out
-          if-no-files-found: ignore
-
-  android:
+  build:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -86,22 +32,22 @@ jobs:
             ~/.cargo/git
             ~/.gradle/caches
             kit/target
-          key: android-${{ hashFiles('kit/Cargo.lock', 'kit/rust-toolchain.toml', 'apps/android/**/*.kts') }}
+          key: android-${{ hashFiles('kit/Cargo.lock', 'kit/rust-toolchain.toml', '**/*.kts') }}
       - name: Build and lint
         run: |
           ndk=30.0.14904198
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;$ndk" "platforms;android-36" "build-tools;36.0.0" | tail -5
           test -d "$ANDROID_HOME/ndk/$ndk"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/$ndk"
-          cd apps/android && ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease :app:lintDebug
+          ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease :app:lintDebug
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: android
-          path: apps/android/app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-  android-flow:
-    needs: android
+  flow:
+    needs: build
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -117,7 +63,7 @@ jobs:
       - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
         with:
           name: android
-          path: app
+          path: apk
       - name: Emulator
         run: |
           sudo chmod 666 /dev/kvm
@@ -129,13 +75,13 @@ jobs:
           nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -memory 3072 > emulator.log 2>&1 &
           timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
           for scale in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $scale 0; done
-          adb install "$(find app -name '*.apk' | head -1)"
+          adb install "$(find apk -name '*.apk' | head -1)"
       - name: Pair, send, lose the network, come back
         run: python3 tools/flow/android.py "$RUNNER_TEMP/run" ~/host/local-studio-host ~/host/engine/eukhe shots
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: android-flow
+          name: flow
           path: |
             shots
             emulator.log

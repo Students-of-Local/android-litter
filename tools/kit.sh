@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 root=$(cd "$(dirname "$0")/.." && pwd)
-out="${KIT_OUT:-$root/apps/android/app/build/kit}"
+out="${KIT_OUT:-$root/app/build/kit}"
 ndk="${ANDROID_NDK_HOME:?set ANDROID_NDK_HOME to an installed NDK}"
 host="$ndk/toolchains/llvm/prebuilt/$(uname -s | tr A-Z a-z)-x86_64/bin"
 cd "$root/kit"
@@ -21,4 +21,4 @@ for abi in ${ANDROID_ABIS:-arm64-v8a x86_64}; do
   mkdir -p "$out/jni/$abi"
   cp "$library" "$out/jni/$abi/liblitter_kit.so"
 done
-cargo ${KIT_CARGO_CONFIG:+--config "$KIT_CARGO_CONFIG"} run --quiet -p litter-bindgen -- generate --metadata-no-deps "$library" --language kotlin --no-format --config "$root/apps/android/app/uniffi.toml" --out-dir "$out/kotlin"
+cargo ${KIT_CARGO_CONFIG:+--config "$KIT_CARGO_CONFIG"} run --quiet -p litter-bindgen -- generate --metadata-no-deps "$library" --language kotlin --no-format --config "$root/app/uniffi.toml" --out-dir "$out/kotlin"
