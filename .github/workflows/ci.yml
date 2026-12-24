@@ -18,7 +18,7 @@ concurrency:
 jobs:
   ios:
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -48,6 +48,18 @@ jobs:
           device=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone 1[0-9][^(]*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')
           xcodebuild -project Litter.xcodeproj -scheme Litter -destination "id=$device" -derivedDataPath build \
             -resultBundlePath build/ui.xcresult -only-testing:LitterUITests/PairScreenTests test-without-building
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: host
+        with:
+          path: ~/host
+          key: host-${{ runner.os }}-${{ hashFiles('kit/Cargo.lock', 'tools/flow/get-host.sh') }}
+      - name: The host this app is pinned to
+        if: steps.host.outputs.cache-hit != 'true'
+        run: bash tools/flow/get-host.sh "$HOME/host"
+      - name: Pair, send, the computer goes and comes back
+        run: |
+          device=$(xcrun simctl list devices available | grep -m1 -oE 'iPhone 1[0-9][^(]*\([0-9A-F-]{36}\)' | grep -oE '[0-9A-F-]{36}')
+          bash tools/flow/ios.sh "$RUNNER_TEMP/run" ~/host/local-studio-host ~/host/engine/eukhe "$device"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -55,6 +67,7 @@ jobs:
           path: |
             apps/ios/build.log
             apps/ios/build/ui.xcresult
+            ${{ runner.temp }}/run/out
           if-no-files-found: ignore
 
   android:
@@ -118,7 +131,7 @@ jobs:
           for scale in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $scale 0; done
           adb install "$(find app -name '*.apk' | head -1)"
       - name: Pair, send, lose the network, come back
-        run: python3 tools/flow/android.py "$RUNNER_TEMP/run" ~/host/local-studio-host ~/host/eukhe.bin shots
+        run: python3 tools/flow/android.py "$RUNNER_TEMP/run" ~/host/local-studio-host ~/host/engine/eukhe shots
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
