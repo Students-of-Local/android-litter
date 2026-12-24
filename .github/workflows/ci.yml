@@ -86,3 +86,44 @@ jobs:
           name: android
           path: apps/android/app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+  android-flow:
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: host
+        with:
+          path: ~/host
+          key: host-${{ runner.os }}-${{ hashFiles('kit/Cargo.lock', 'tools/flow/get-host.sh') }}
+      - name: The host this app is pinned to
+        if: steps.host.outputs.cache-hit != 'true'
+        run: bash tools/flow/get-host.sh "$HOME/host"
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: android
+          path: app
+      - name: Emulator
+        run: |
+          sudo chmod 666 /dev/kvm
+          export ANDROID_AVD_HOME="$HOME/avd" PATH="$ANDROID_HOME/platform-tools:$PATH" && mkdir -p "$ANDROID_AVD_HOME"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          tools="$ANDROID_HOME/cmdline-tools/latest/bin" image='system-images;android-34;default;x86_64'
+          yes | "$tools/sdkmanager" emulator platform-tools "$image" > /dev/null
+          echo no | "$tools/avdmanager" create avd -n phone -k "$image" -d pixel_6
+          nohup "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -gpu swiftshader_indirect -no-snapshot -no-audio -no-boot-anim -memory 3072 > emulator.log 2>&1 &
+          timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          for scale in window_animation_scale transition_animation_scale animator_duration_scale; do adb shell settings put global $scale 0; done
+          adb install "$(find app -name '*.apk' | head -1)"
+      - name: Pair, send, lose the network, come back
+        run: python3 tools/flow/android.py "$RUNNER_TEMP/run" ~/host/local-studio-host ~/host/eukhe.bin shots
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: android-flow
+          path: |
+            shots
+            emulator.log
+          if-no-files-found: ignore
