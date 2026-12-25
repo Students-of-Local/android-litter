@@ -24,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onSizeChanged
 import kotlinx.coroutines.launch
 
 private const val OLDER_WITHIN = 8
@@ -38,12 +39,12 @@ fun TranscriptList(
     modifier: Modifier = Modifier,
 ) {
     val list = rememberLazyListState()
-    val reading = remember(list) { Reading(list) }
     val scope = rememberCoroutineScope()
     val entries = store.entries
     val first = store.page.first
     val goal = store.page.goal
     val row = Modifier.widthIn(max = Size.reading).fillMaxWidth()
+    val atEnd by remember { derivedStateOf { list.reading.atEnd } }
     val nearTop by remember {
         derivedStateOf {
             val last = list.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
@@ -65,36 +66,37 @@ fun TranscriptList(
         store.reached()
     }
     Box(modifier) {
-        CompositionLocalProvider(LocalReading provides reading) {
-            LazyColumn(
-                Modifier.fillMaxSize(),
-                list,
-                PaddingValues(Space.l),
-                reverseLayout = true,
-                verticalArrangement = Arrangement.spacedBy(Space.m, Alignment.Bottom),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                items(outbound.asReversed(), { "outbound/${it.id}" }, { "outbound" }) { message ->
-                    Box(row, Alignment.CenterEnd) {
-                        OutboundRow(message, { store.retry(message.id) }, { store.discard(message.id) })
-                    }
+        LazyColumn(
+            Modifier.fillMaxSize(),
+            list,
+            PaddingValues(Space.l),
+            reverseLayout = true,
+            verticalArrangement = Arrangement.spacedBy(Space.m, Alignment.Bottom),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            items(outbound.asReversed(), { "outbound/${it.id}" }, { "outbound" }) { message ->
+                Box(row, Alignment.CenterEnd) {
+                    OutboundRow(message, { store.retry(message.id) }, { store.discard(message.id) })
                 }
-                items(
-                    entries.size,
-                    { entries[entries.lastIndex - it].key },
-                    { entries[entries.lastIndex - it].type },
-                ) { at ->
-                    val entry = entries[entries.lastIndex - at]
-                    EntryRow(entry, onOpen, remember(entry.key) { with(reading) { row.track(entry.key) } })
+            }
+            items(
+                entries.size,
+                { entries[entries.lastIndex - it].key },
+                { entries[entries.lastIndex - it].type },
+            ) { at ->
+                val entry = entries[entries.lastIndex - at]
+                val place = remember(entry.key) { RowPlace(list, entry.key) }
+                CompositionLocalProvider(LocalRowPlace provides place) {
+                    EntryRow(entry, onOpen, remember(place) { row.onSizeChanged { place.take(it.height) } })
                 }
-                if (first > 0) {
-                    item("older", "older") { Quiet("Older messages load as you scroll.") }
-                }
+            }
+            if (first > 0) {
+                item("older", "older") { Quiet("Older messages load as you scroll.") }
             }
         }
         val count = entries.size + outbound.size
-        SideEffect { if (count > 0) reading.follow() }
-        if (!reading.atEnd) {
+        SideEffect { if (count > 0 && list.reading.atEnd) list.show(Reading()) }
+        if (!atEnd) {
             SmallFloatingActionButton(
                 {
                     scope.launch {

@@ -184,14 +184,14 @@ private fun ReportLines(title: String, lines: List<String>) {
 @Composable
 fun Fold(title: String, icon: Int, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
     var expanded by rememberSaveable { mutableStateOf(false) }
-    val reading = LocalReading.current
+    val place = LocalRowPlace.current
     Column(modifier.fillMaxWidth()) {
         Row(
             Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(Space.s))
                 .clickable(role = Role.Button) {
-                    reading?.toggle()
+                    place?.turn()
                     expanded = !expanded
                 }
                 .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" }

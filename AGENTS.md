@@ -11,7 +11,7 @@ The Android app of [Local Studio](https://github.com/Students-of-Local/local-stu
 ## Rules
 
 - A behavior both apps have looks and reads the same on both, each with its platform's own controls.
-- What the app shows is a value. A `Change` turns one value into the next in a pure function; only `Store` touches the phone, the screen stack and Android. No flag that another callback has to clear. `Reading` is the exception: it follows the scroll position.
+- What the app shows is a value. A `Change` turns one value into the next in a pure function; only `Store` touches the phone, the screen stack and Android. No flag that another callback has to clear. The scroll position is the list's own, read as a `Reading`: `Reading.afterRow` says where it goes when a row changes height.
 - A streamed token redraws one row. Lists are lazy and keyed by item id. No Markdown parsing on the main thread for items that did not change.
 - The device key lives in the Keystore and never leaves the device. No analytics, no third party hears about a pairing or a thread.
 - Nothing claims notifications while the app is closed: there is no push service.
